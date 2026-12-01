@@ -167,13 +167,16 @@ body.light.lite .sheet,body.light.lite #toast{background:rgba(255,255,255,.99)}
   </div>
   <div class="card"><h2>Printer settings</h2>
     <div class="grid">
-      <label class="f">Printer ki language<select id="proto"><option value="escpos">ESC/POS (58/80mm thermal printers)</option><option value="tspl">TSPL (label printers, jaise TSC/Xprinter/HPRT)</option></select></label>
+      <label class="f">Printer ki language<select id="proto"><option value="escpos">ESC/POS (58/80mm thermal printers)</option><option value="escpos2">ESC/POS 2 (purane printers, ESC *)</option><option value="tspl">TSPL (label printers, jaise TSC/Xprinter/HPRT)</option><option value="cpcl">CPCL (Zebra-type / portable printers)</option><option value="zpl">ZPL (Zebra label printers)</option></select></label>
+      <label class="f">Printer ki paper width<select id="pw"><option value="0">Sticker ke size jitni (auto)</option><option value="48">58mm paper (48mm print)</option><option value="72">80mm paper (72mm print)</option><option value="104">4 inch paper (104mm print)</option></select></label>
       <label class="f">Darkness (threshold)<input id="thr" type="number" min="60" max="220"></label>
       <label class="f">Data chunk (sirf Chrome version)<select id="chunk"><option>20</option><option>100</option><option>180</option><option>512</option></select></label>
       <label class="f">Delay (ms)<input id="delay" type="number" min="0" max="200"></label>
       <label class="f">Feed lines (ESC/POS)<input id="feed" type="number" min="0" max="20"></label>
       <label class="f">Label gap mm (TSPL)<input id="gap" type="number" min="0" max="10" step="0.5"></label>
     </div>
+    <div class="row" style="margin-top:10px"><button class="p" id="auto" style="flex:1">🔍 Printer ki language apne aap dhoondo</button></div>
+    <div id="autoBox" class="mute" style="margin-top:8px"></div>
     <div class="row" style="margin-top:10px">
       <label class="row"><input type="checkbox" id="rot"> Sticker 90° ghumao</label>
       <label class="row"><input type="checkbox" id="flip"> 180° ulta karo</label>
@@ -189,7 +192,7 @@ body.light.lite .sheet,body.light.lite #toast{background:rgba(255,255,255,.99)}
     <p class="mute" style="margin:10px 0 0">Phone atak raha ho to Smooth mode chalu karo, blur aur animation band ho jaate hain.</p>
   </div>
   <div class="card"><h2>Zaroori jaankari</h2>
-    <p class="mute" id="infoNat" style="margin:0">Ye app classic Bluetooth (SPP) printers se judti hai, jo phone me pair hote hain. Printer ka protocol ESC/POS ya TSPL hona chahiye. Pehle <b>Test print</b> karke dekho. Sticker ulta ya khali nikle to 180° ulta ya Black/white ulta tick karo.</p>
+    <p class="mute" id="infoNat" style="margin:0">Ye app classic Bluetooth (SPP) printers se judti hai, jo phone me pair hote hain. Printer ki language (ESC/POS, TSPL, CPCL, ZPL) pata na ho to <b>Printer ki language apne aap dhoondo</b> dabao. Pehle <b>Test print</b> karke dekho. Sticker ulta ya khali nikle to 180° ulta ya Black/white ulta tick karo.</p>
     <p class="mute" id="infoWeb" style="margin:0">Web Bluetooth sirf <b>BLE</b> printers se jud sakta hai (Chrome Android/PC). Classic Bluetooth printers ke liye APK wali app use karo. Printer ka protocol ESC/POS ya TSPL hona chahiye.</p>
   </div>
 </section>
@@ -250,9 +253,9 @@ const defItems=()=>[
  {k:'barcode',n:'Barcode (height mm)',show:true,size:14,bold:false,align:'c',pre:''}];
 const def=()=>({data:{company:'',bilty:'',from:'',to:'',boxes:1,party:'',note:'',date:today()},
  layout:{wmm:100,hmm:75,dpi:203,border:true,upper:true,autofit:true,human:true,barMode:'full',items:defItems()},
- printer:{proto:'escpos',chunk:100,delay:15,feed:2,gap:2,thr:150,rot:false,flip:false,inv:false,ff:false},saved:[],printers:[],sel:'',ui:{theme:'dark',lite:null}});
+ printer:{proto:'escpos',chunk:100,delay:15,feed:2,gap:2,thr:150,pw:0,rot:false,flip:false,inv:false,ff:false},saved:[],printers:[],nx:[],sel:'',ui:{theme:'dark',lite:null}});
 let S=def();
-function load(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j){const d=def();S={data:{...d.data,...j.data},layout:{...d.layout,...j.layout},printer:{...d.printer,...j.printer},saved:j.saved||[],printers:j.printers||[],sel:j.sel||'',ui:{...d.ui,...(j.ui||{})}};
+function load(){try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j){const d=def();S={data:{...d.data,...j.data},layout:{...d.layout,...j.layout},printer:{...d.printer,...j.printer},saved:j.saved||[],printers:j.printers||[],nx:j.nx||[],sel:j.sel||'',ui:{...d.ui,...(j.ui||{})}};
   if(!S.layout.items||S.layout.items.length!==8)S.layout.items=defItems()}}catch(e){}}
 let st=0;function persist(){clearTimeout(st);st=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}},250)}
 
@@ -309,7 +312,9 @@ function drawSticker(cv,box){
     y+=h+gap}
   info.W=W;info.H=H;return info}
 function getJobCanvas(box){
-  const cv=document.createElement('canvas');drawSticker(cv,box);let out=cv;const P=S.printer;
+  const cv=document.createElement('canvas');const P=S.printer,L0=S.layout,pw=+P.pw||0;
+  if(pw&&L0.wmm>pw){S.layout={...L0,wmm:pw,hmm:Math.max(15,Math.round(L0.hmm*pw/L0.wmm*10)/10)};try{drawSticker(cv,box)}finally{S.layout=L0}}else drawSticker(cv,box);
+  let out=cv;
   const rot=(src,deg)=>{const o=document.createElement('canvas'),w=src.width,h=src.height;
     if(deg===180){o.width=w;o.height=h}else{o.width=h;o.height=w}
     const x=o.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,o.width,o.height);x.translate(o.width/2,o.height/2);x.rotate(deg*Math.PI/180);x.drawImage(src,-w/2,-h/2);return o};
@@ -321,18 +326,37 @@ function bitmap(cv,thr,invertBits){
   for(let y=0;y<h;y++)for(let xx=0;xx<w8;xx++){let black=0;if(xx<cv.width){const i=(y*cv.width+xx)*4;black=(x[i]*.299+x[i+1]*.587+x[i+2]*.114)<thr?1:0}
     const bit=invertBits?1-black:black;if(bit)out[y*wb+(xx>>3)]|=0x80>>(xx&7)}
   return {data:out,wb,h,w8}}
-function jobBytes(cv){const P=S.printer;const bytes=[];
-  if(P.proto==='escpos'){
+function hexOf(u8){let t='';for(let i=0;i<u8.length;i++)t+=(u8[i]<16?'0':'')+u8[i].toString(16);return t.toUpperCase()}
+function jobBytes(cv,proto){const P=S.printer;proto=proto||P.proto;const bytes=[],enc=t=>new TextEncoder().encode(t);
+  const mm=(v)=>(v/(S.layout.dpi/25.4)).toFixed(1);
+  if(proto==='escpos'){
     const b=bitmap(cv,P.thr,P.inv);bytes.push(0x1B,0x40);
     for(let y0=0;y0<b.h;y0+=128){const rows=Math.min(128,b.h-y0);
       bytes.push(0x1D,0x76,0x30,0x00,b.wb&255,b.wb>>8,rows&255,rows>>8);
       const part=b.data.subarray(y0*b.wb,(y0+rows)*b.wb);for(let i=0;i<part.length;i++)bytes.push(part[i])}
     if(P.ff)bytes.push(0x0C);else bytes.push(0x1B,0x64,P.feed&255);
     return Uint8Array.from(bytes)}
+  if(proto==='escpos2'){
+    const w=cv.width,h=cv.height,px=cv.getContext('2d').getImageData(0,0,w,h).data;
+    bytes.push(0x1B,0x40,0x1B,0x33,24);
+    for(let y0=0;y0<h;y0+=24){
+      bytes.push(0x1B,0x2A,33,w&255,w>>8);
+      for(let xx=0;xx<w;xx++)for(let k=0;k<3;k++){let v=0;
+        for(let bt=0;bt<8;bt++){const yy=y0+k*8+bt;let black=0;
+          if(yy<h){const i=(yy*w+xx)*4;black=(px[i]*.299+px[i+1]*.587+px[i+2]*.114)<P.thr?1:0}
+          if(P.inv)black=1-black;if(black)v|=0x80>>bt}
+        bytes.push(v)}
+      bytes.push(0x0A)}
+    bytes.push(0x1B,0x32);
+    if(P.ff)bytes.push(0x0C);else bytes.push(0x1B,0x64,P.feed&255);
+    return Uint8Array.from(bytes)}
+  if(proto==='cpcl'){const b=bitmap(cv,P.thr,P.inv),dp=S.layout.dpi;
+    return enc('! 0 '+dp+' '+dp+' '+b.h+' 1\r\nPAGE-WIDTH '+b.w8+'\r\nEG '+b.wb+' '+b.h+' 0 0 '+hexOf(b.data)+'\r\nFORM\r\nPRINT\r\n')}
+  if(proto==='zpl'){const b=bitmap(cv,P.thr,P.inv),tot=b.data.length;
+    return enc('^XA\r\n^PW'+b.w8+'\r\n^LL'+b.h+'\r\n^FO0,0^GFA,'+tot+','+tot+','+b.wb+','+hexOf(b.data)+'^FS\r\n^PQ1\r\n^XZ\r\n')}
   const b=bitmap(cv,P.thr,!P.inv); // TSPL: 0 = black
-  const mm=(v)=>(v/(S.layout.dpi/25.4)).toFixed(1);
-  const head=new TextEncoder().encode('SIZE '+mm(cv.width)+' mm,'+mm(cv.height)+' mm\r\nGAP '+P.gap+' mm,0 mm\r\nCLS\r\nBITMAP 0,0,'+b.wb+','+b.h+',0,');
-  const tail=new TextEncoder().encode('\r\nPRINT 1,1\r\n');
+  const head=enc('SIZE '+mm(cv.width)+' mm,'+mm(cv.height)+' mm\r\nGAP '+P.gap+' mm,0 mm\r\nCLS\r\nBITMAP 0,0,'+b.wb+','+b.h+',0,');
+  const tail=enc('\r\nPRINT 1,1\r\n');
   const out=new Uint8Array(head.length+b.data.length+tail.length);out.set(head,0);out.set(b.data,head.length);out.set(tail,head.length+b.data.length);return out}
 
 /* ---------- Bluetooth ---------- */
@@ -383,7 +407,7 @@ async function ensureBT(){if(NATIVE)return ensureNative();
   if(dev&&dev.id===p.id&&dev.gatt.connected&&chars.length)return true;
   try{return await openGatt()}catch(e){$('pstat').textContent='Printer se nahi juda: '+e.message+'. Printer on karke paas lao.';$('btlog').textContent='Error: '+e.message;return false}}
 async function sendBytes(u8,onp){
-  if(NATIVE){const n=4096,dl=+S.printer.delay;for(let i=0;i<u8.length;i+=n){await BT.write({data:b64(u8.subarray(i,i+n))});if(onp&&(i/n)%4===0)onp(i/u8.length);if(dl)await sleep(dl)}return}
+  if(NATIVE){const n=4096,dl=+S.printer.delay||0;for(let i=0;i<u8.length;i+=n){await BT.write({data:b64(u8.subarray(i,i+n)),chunk:256,delay:dl});if(onp&&(i/n)%4===0)onp(i/u8.length)}return}
   const ch=chars[+$('chr').value||0].c,n=+S.printer.chunk,d=+S.printer.delay,nr=ch.properties.writeWithoutResponse;
   for(let i=0;i<u8.length;i+=n){const part=u8.slice(i,i+n);
     if(nr)await ch.writeValueWithoutResponse(part);else await ch.writeValue(part);
@@ -393,12 +417,13 @@ async function sendBytes(u8,onp){
 let nList=[],nConn='';
 const nName=a=>{const d=nList.find(x=>x.address===a);return d?d.name:a};
 function b64(u){let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return btoa(s)}
-async function nRefresh(){try{const r=await BT.list();nList=r.devices||[];if(!S.sel&&nList.length===1){S.sel=nList[0].address;persist()}}catch(e){toast(e.message||String(e))}renderPrinters()}
+async function nRefresh(){try{const r=await BT.list();nList=(r.devices||[]).slice();(S.nx||[]).forEach(x=>{if(!nList.find(d=>d.address===x.address))nList.push(x)});if(!S.sel&&nList.length===1){S.sel=nList[0].address;persist()}}catch(e){toast(e.message||String(e))}renderPrinters()}
 function renderNative(){
   const box=$('nlist');box.innerHTML='';
   if(!nList.length)box.innerHTML='<div class="mute">Abhi koi pair kiya hua printer nahi. "Naye printer dhoondho" dabao.</div>';
   nList.forEach(d=>{const on=nConn===d.address,r=document.createElement('div');r.className='sv';
-    r.innerHTML='<label class="row" style="flex:1;cursor:pointer"><input type="radio" name="npr"'+(S.sel===d.address?' checked':'')+'><div><b>'+esc(d.name)+'</b><div class="mute">'+esc(d.address)+(on?' \u2022 Juda hai \u2705':'')+'</div></div></label><button class="'+(on?'':'p')+'" data-a="cn">'+(on?'Disconnect':'Connect')+'</button>';
+    r.innerHTML='<label class="row" style="flex:1;cursor:pointer"><input type="radio" name="npr"'+(S.sel===d.address?' checked':'')+'><div><b>'+esc(d.name)+'</b><div class="mute">'+esc(d.address)+(d.type===2?' \u2022 BLE':'')+(on?' \u2022 Juda hai \u2705':'')+'</div></div></label><button class="'+(on?'':'p')+'" data-a="cn">'+(on?'Disconnect':'Connect')+'</button>'+((S.nx||[]).find(x=>x.address===d.address)?'<button class="d" data-a="rm">\u2715</button>':'');
+    const rmb=r.querySelector('[data-a=rm]');if(rmb)rmb.onclick=async()=>{S.nx=S.nx.filter(x=>x.address!==d.address);if(S.sel===d.address){try{await BT.disconnect()}catch(x){}nConn='';S.sel=''}persist();await nRefresh()};
     r.querySelector('input').onchange=()=>selectNative(d.address);
     r.querySelector('[data-a=cn]').onclick=async e=>{const bt=e.currentTarget;bt.disabled=true;
       if(on){try{await BT.disconnect()}catch(x){}nConn='';renderPrinters();return}
@@ -413,15 +438,18 @@ async function nScan(){const bt=$('nscan');bt.disabled=true;bt.textContent='Dhoo
 function renderFound(){const box=$('nfound');box.innerHTML='';const list=nFound.filter(d=>!nList.find(x=>x.address===d.address));
   $('nstat').textContent=list.length?'Mile hue devices (pair karne ke liye Pair dabao):':'Koi naya device nahi mila. Printer on hai? Location (GPS) on karke dobara dhoondho.';
   list.forEach(d=>{const r=document.createElement('div');r.className='sv';
-    r.innerHTML='<div><b>'+esc(d.name)+'</b><div class="mute">'+esc(d.address)+'</div></div><button class="p">Pair</button>';
-    r.querySelector('button').onclick=async e=>{const bt=e.currentTarget;bt.disabled=true;bt.textContent='Pair ho raha hai...';toast('Phone par pair ya PIN ka box aaye to Allow karo / PIN daalo');
+    const isLe=d.type===2;
+    r.innerHTML='<div><b>'+esc(d.name)+'</b><div class="mute">'+esc(d.address)+(isLe?' \u2022 BLE':'')+'</div></div><button class="p">'+(isLe?'Use karo':'Pair')+'</button>';
+    r.querySelector('button').onclick=async e=>{const bt=e.currentTarget;
+      if(isLe){S.nx=(S.nx||[]).filter(x=>x.address!==d.address);S.nx.push({name:d.name,address:d.address,type:2});persist();nFound=nFound.filter(x=>x.address!==d.address);await nRefresh();await selectNative(d.address);renderFound();toast(d.name+' chuna gaya, ab Connect dabao');return}
+      bt.disabled=true;bt.textContent='Pair ho raha hai...';toast('Phone par pair ya PIN ka box aaye to Allow karo / PIN daalo');
       try{await BT.pair({address:d.address});toast(d.name+' pair ho gaya \u2705');nFound=nFound.filter(x=>x.address!==d.address);await nRefresh();await selectNative(d.address);renderFound()}
       catch(x){toast(x.message||'Pair nahi hua');bt.disabled=false;bt.textContent='Pair'}};
     box.appendChild(r)})}
 async function selectNative(a){if(nConn&&nConn!==a){try{await BT.disconnect()}catch(e){}nConn=''}S.sel=a;persist();renderPrinters()}
 async function ensureNative(){
   if(!S.sel){toast('Pehle printer chuno');$('pstat').textContent='Pehle printer chuno';return false}
-  if(nConn===S.sel)return true;
+  if(nConn===S.sel){try{const r=await BT.isConnected();if(r&&r.connected)return true}catch(e){}nConn=''}
   try{$('pstat').textContent='Printer se judh raha hai...';await BT.connect({address:S.sel});nConn=S.sel;renderPrinters();return true}
   catch(e){const em='Nahi juda: '+(e.message||e)+'. Printer on karke paas lao.';$('pstat').textContent=em;toast(em);return false}}
 function applyUI(){const u=S.ui;if(u.lite===null||u.lite===undefined)u.lite=NATIVE?true:!!(navigator.deviceMemory&&navigator.deviceMemory<=3);
@@ -439,6 +467,27 @@ function initExtra(){
   $('impBtn').onclick=()=>$('bkBox').classList.toggle('on');
   $('bkGo').onclick=()=>{try{const j=JSON.parse($('bkText').value);if(!Array.isArray(j))throw 0;S.saved=j.concat(S.saved);persist();renderSaved();$('bkText').value='';$('bkBox').classList.remove('on');toast('Backup wapas aa gaya')}catch(e){toast('Backup text sahi nahi hai')}};
   ind()}
+/* ---------- Printer language auto-find ---------- */
+const PROTOS=[['escpos','ESC/POS'],['escpos2','ESC/POS 2'],['tspl','TSPL'],['cpcl','CPCL'],['zpl','ZPL']];
+function testCanvas(n,name){const dpmm=S.layout.dpi/25.4,cv=document.createElement('canvas');let wm=40;const pw=+S.printer.pw||0;if(pw&&pw<wm)wm=pw;
+  cv.width=Math.round(wm*dpmm);cv.height=Math.round(25*dpmm);
+  const c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,cv.width,cv.height);c.fillStyle='#000';c.strokeStyle='#000';c.lineWidth=3;c.strokeRect(3,3,cv.width-6,cv.height-6);
+  c.textBaseline='middle';c.textAlign='center';c.font='bold '+Math.round(cv.height*.42)+'px Arial';c.fillText('TEST '+n,cv.width/2,cv.height*.36);
+  c.font='bold '+Math.round(cv.height*.2)+'px Arial';c.fillText(name,cv.width/2,cv.height*.76);return cv}
+async function autoFind(){const box=$('autoBox');
+  if(!(await ensureBT()))return;
+  $('auto').disabled=true;
+  try{for(let i=0;i<PROTOS.length;i++){box.textContent='Test '+(i+1)+' / '+PROTOS.length+' bheja ja raha hai ('+PROTOS[i][1]+')... printer ko dekhte raho';
+      await sendBytes(jobBytes(testCanvas(i+1,PROTOS[i][1]),PROTOS[i][0]));await sleep(3500)}}
+  catch(e){nConn='';box.textContent='Error: '+(e.message||e);$('auto').disabled=false;return}
+  $('auto').disabled=false;
+  box.innerHTML='Ab dekho kis number ka sticker <b>saaf</b> nikla (kuch ulta-seedha ya gibberish wala mat chuno):<div class="row" style="margin-top:8px">'
+    +PROTOS.map((p,i)=>'<button class="p" data-p="'+p[0]+'">'+(i+1)+' \u2022 '+p[1]+'</button>').join('')+'<button data-p="">Kuch nahi nikla</button></div>';
+  box.querySelectorAll('button').forEach(b=>b.onclick=()=>{const p=b.dataset.p;
+    if(p){S.printer.proto=p;$('proto').value=p;persist();box.textContent='Theek hai. Language set ho gayi: '+b.textContent.replace(/^\d+ \u2022 /,'')+'. Ab Test print karke dekho.';toast('Printer language set ho gayi')}
+    else box.innerHTML='Kuch nahi nikla to ye check karo: (1) Printer me paper/label sahi laga hai aur cover band hai. (2) Printer ki light/error jal rahi hai ya nahi. (3) Dusre phone ya app se pehle ye printer pair/connect hua tha to wahan se Disconnect karo, printer ek hi phone se judta hai. (4) Printer band karke chalu karo, phir dobara dhoondho. (5) Label printer ho to label ka Gap/Calibrate button ek baar dabao.'})}
+$('auto').onclick=autoFind;
+
 /* ---------- UI ---------- */
 const PRESETS=[['50\u00d730',50,30],['60\u00d740',60,40],['75\u00d750',75,50],['100\u00d750',100,50],['100\u00d775',100,75],['100\u00d7100',100,100],['100\u00d7150',100,150],['Custom',0,0]];
 function bindForm(){
@@ -458,9 +507,9 @@ function bindForm(){
   $('barMode').onchange=()=>{L.barMode=$('barMode').value;redraw();persist()};
   $('human').onchange=()=>{L.human=$('human').value==='1';redraw();persist()};
   const P=S.printer;
-  $('proto').value=P.proto;$('thr').value=P.thr;$('chunk').value=P.chunk;$('delay').value=P.delay;$('feed').value=P.feed;$('gap').value=P.gap;
+  $('proto').value=P.proto;$('pw').value=String(P.pw||0);$('thr').value=P.thr;$('chunk').value=P.chunk;$('delay').value=P.delay;$('feed').value=P.feed;$('gap').value=P.gap;
   $('rot').checked=P.rot;$('flip').checked=P.flip;$('inv').checked=P.inv;$('ff').checked=P.ff;
-  [['proto','proto'],['thr','thr'],['chunk','chunk'],['delay','delay'],['feed','feed'],['gap','gap']].forEach(([id,k])=>$(id).onchange=()=>{P[k]=id==='proto'?$(id).value:+$(id).value;persist()});
+  [['proto','proto'],['pw','pw'],['thr','thr'],['chunk','chunk'],['delay','delay'],['feed','feed'],['gap','gap']].forEach(([id,k])=>$(id).onchange=()=>{P[k]=id==='proto'?$(id).value:+$(id).value;persist()});
   [['rot','rot'],['flip','flip'],['inv','inv'],['ff','ff']].forEach(([id,k])=>$(id).onchange=()=>{P[k]=$(id).checked;persist()});
   $('pbox').max=S.data.boxes;
 }
